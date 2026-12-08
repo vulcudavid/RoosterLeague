@@ -21,12 +21,18 @@ public class TeamDetails implements Serializable {
     private final String id;
     private final String name;
     private final String city;
+    private final int score;
 
     public TeamDetails(String id, String name, String city) {
+        this(id, name, city, 0);
+    }
+
+    public TeamDetails(String id, String name, String city, int score) {
 
         this.id = id;
         this.name = name;
         this.city = city;
+        this.score = score;
     }
 
     public String getId() {
@@ -40,6 +46,8 @@ public class TeamDetails implements Serializable {
     public String getCity() {
         return city;
     }
+
+    public int getScore(){return score;}
 
     @Override
     public String toString() {

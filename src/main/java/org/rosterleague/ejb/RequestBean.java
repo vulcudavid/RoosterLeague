@@ -12,9 +12,7 @@
 package org.rosterleague.ejb;
 
 import java.io.Serializable;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
+import java.util.*;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -147,7 +145,7 @@ public class RequestBean implements Request, Serializable {
         }
 
         for (Team team : teams) {
-            TeamDetails teamDetails = new TeamDetails(team.getId(), team.getName(), team.getCity());
+            TeamDetails teamDetails = new TeamDetails(team.getId(), team.getName(), team.getCity(), team.getScore());
             detailsList.add(teamDetails);
         }
         return detailsList;
@@ -460,7 +458,7 @@ public class RequestBean implements Request, Serializable {
 
         try {
             Team team = em.find(Team.class, teamId);
-            teamDetails = new TeamDetails(team.getId(), team.getName(), team.getCity());
+            teamDetails = new TeamDetails(team.getId(), team.getName(), team.getCity(), team.getScore());
         } catch (Exception ex) {
             throw new EJBException(ex);
         }
@@ -512,6 +510,7 @@ public class RequestBean implements Request, Serializable {
 
     @Override
     public void clearAllEntities() {
+        em.createQuery("DELETE FROM Match").executeUpdate();
         em.createQuery("DELETE FROM Player").executeUpdate();
         em.createQuery("DELETE FROM Team").executeUpdate();
         em.createQuery("DELETE FROM League").executeUpdate();
@@ -524,5 +523,185 @@ public class RequestBean implements Request, Serializable {
             detailsList.add(playerDetails);
         }
         return detailsList;
+    }
+
+    @Override
+    public void playMatch(String leagueId, String team1Id, String team2Id, int score1, int score2) {
+        logger.info("playMatch");
+        try {
+            if (team1Id.equals(team2Id)) {
+                throw new IllegalArgumentException("O echipa nu poate juca impotriva ei inseși.");
+            }
+            if (score1 < 0 || score2 < 0) {
+                throw new IllegalArgumentException("Scorurile nu pot fi negative.");
+            }
+
+            League league = em.find(League.class, leagueId);
+            Team homeTeam = em.find(Team.class, team1Id);
+            Team awayTeam = em.find(Team.class, team2Id);
+
+            if (league == null || homeTeam == null || awayTeam == null) {
+                throw new IllegalArgumentException("Liga sau una dintre echipe nu exista.");
+            }
+
+            int homePoints;
+            int awayPoints;
+            if (score1 > score2) {
+                homePoints = 3;
+                awayPoints = 0;
+            } else if (score1 == score2) {
+                homePoints = 1;
+                awayPoints = 1;
+            } else {
+                homePoints = 0;
+                awayPoints = 3;
+            }
+
+            homeTeam.addScore(homePoints);
+            awayTeam.addScore(awayPoints);
+
+            Match match = new Match(league, homeTeam, awayTeam, homePoints, score1, awayPoints, score2);
+            em.persist(match);
+        } catch (Exception ex) {
+            throw new EJBException(ex);
+        }
+    }
+
+    @Override
+    public List<MatchDetails> getMatchesOfLeague(String leagueId) {
+        logger.info("getMatchesOfLeague");
+        try {
+            List<Match> matches = em.createQuery(
+                            "SELECT m FROM Match m WHERE m.league.id = :leagueId ORDER BY m.id",
+                            Match.class)
+                    .setParameter("leagueId", leagueId)
+                    .getResultList();
+
+            List<MatchDetails> detailsList = new ArrayList<>();
+            for (Match match : matches) {
+                detailsList.add(new MatchDetails(
+                        match.getHomeTeam().getName(),
+                        match.getAwayTeam().getName(),
+                        match.getHomePoints(),
+                        match.getAwayPoints(),
+                        match.getHomeScore(),
+                        match.getAwayScore()
+                ));
+            }
+            return detailsList;
+        } catch (Exception ex) {
+            throw new EJBException(ex);
+        }
+    }
+
+    @Override
+    public List<TeamDetails> getStandingsOfLeague(String leagueId) {
+        logger.info("getStandingsOfLeague");
+        try {
+            List<Team> sortedTeams = getSortedTeamEntitiesOfLeague(leagueId);
+            List<TeamDetails> standings = new ArrayList<>();
+            for (Team team : sortedTeams) {
+                standings.add(new TeamDetails(
+                        team.getId(),
+                        team.getName(),
+                        team.getCity(),
+                        team.getScore()
+                ));
+            }
+            return standings;
+        } catch (Exception ex) {
+            throw new EJBException(ex);
+        }
+    }
+
+    @Override
+    public void rewardTopTeamsInLeague(String leagueId) {
+        logger.info("rewardTopTeamsInLeague");
+        try {
+            List<Team> standings = getSortedTeamEntitiesOfLeague(leagueId);
+            double[] bonuses = {30000.0, 20000.0, 10000.0};
+
+            int limit = Math.min(bonuses.length, standings.size());
+            for (int i = 0; i < limit; i++) {
+                Team team = standings.get(i);
+                double bonus = bonuses[i];
+                for (Player player : team.getPlayers()) {
+                    player.setSalary(player.getSalary() + bonus);
+                }
+            }
+        } catch (Exception ex) {
+            throw new EJBException(ex);
+        }
+    }
+
+    @Override
+    public void advanceTeamsToLeague(String fromLeagueId, String toLeagueId, int countToAdvance) {
+        logger.info("advanceTeamsToLeague");
+        try {
+            League fromLeague = em.find(League.class, fromLeagueId);
+            League toLeague = em.find(League.class, toLeagueId);
+            if (fromLeague == null || toLeague == null) {
+                throw new IllegalArgumentException("Una dintre ligi nu exista.");
+            }
+
+            List<Team> standings = getSortedTeamEntitiesOfLeague(fromLeagueId);
+            int limit = Math.min(countToAdvance, standings.size());
+            for (int i = 0; i < limit; i++) {
+                Team team = standings.get(i);
+                fromLeague.dropTeam(team);
+                team.setLeague(toLeague);
+                toLeague.addTeam(team);
+                team.setScore(0);
+            }
+        } catch (Exception ex) {
+            throw new EJBException(ex);
+        }
+    }
+
+    private List<Team> getSortedTeamEntitiesOfLeague(String leagueId) {
+        List<Team> teams = em.createQuery(
+                        "SELECT t FROM Team t WHERE t.league.id = :leagueId",
+                        Team.class)
+                .setParameter("leagueId", leagueId)
+                .getResultList();
+
+        List<Match> matches = em.createQuery(
+                        "SELECT m FROM Match m WHERE m.league.id = :leagueId",
+                        Match.class)
+                .setParameter("leagueId", leagueId)
+                .getResultList();
+
+        Map<String, Integer> goalsFor = new HashMap<>();
+        Map<String, Integer> goalsAgainst = new HashMap<>();
+
+        for (Match match : matches) {
+            String homeId = match.getHomeTeam().getId();
+            String awayId = match.getAwayTeam().getId();
+
+            goalsFor.put(homeId, goalsFor.getOrDefault(homeId, 0) + match.getHomeScore());
+            goalsAgainst.put(homeId, goalsAgainst.getOrDefault(homeId, 0) + match.getAwayScore());
+
+            goalsFor.put(awayId, goalsFor.getOrDefault(awayId, 0) + match.getAwayScore());
+            goalsAgainst.put(awayId, goalsAgainst.getOrDefault(awayId, 0) + match.getHomeScore());
+        }
+
+        teams.sort((t1, t2) -> {
+            int cmp = Integer.compare(t2.getScore(), t1.getScore());
+            if (cmp != 0) {
+                return cmp;
+            }
+            int gf1 = goalsFor.getOrDefault(t1.getId(), 0);
+            int ga1 = goalsAgainst.getOrDefault(t1.getId(), 0);
+            int gf2 = goalsFor.getOrDefault(t2.getId(), 0);
+            int ga2 = goalsAgainst.getOrDefault(t2.getId(), 0);
+
+            cmp = Integer.compare(gf2 - ga2, gf1 - ga1);
+            if (cmp != 0) {
+                return cmp;
+            }
+            return Integer.compare(gf2, gf1);
+        });
+
+        return teams;
     }
 }

@@ -2,6 +2,8 @@ package org.rosterleague.servlet;
 
 import java.io.*;
 import java.util.List;
+import java.util.Random;
+import org.rosterleague.common.MatchDetails;
 
 import jakarta.inject.Inject;
 import jakarta.servlet.http.*;
@@ -27,6 +29,7 @@ public class MainServlet extends HttpServlet {
 
         getSomeInfo();
         getMoreInfo();
+        runTournament();
         removeInfo();
     }
 
@@ -39,19 +42,19 @@ public class MainServlet extends HttpServlet {
             ejbRequest.createLeague(new LeagueDetails("L4", "Alpine", "Snowboarding"));
 
             // Teams
-            ejbRequest.createTeamInLeague(new TeamDetails("T1", "Honey Bees", "Visalia"), "L1");
-            ejbRequest.createTeamInLeague(new TeamDetails("T2", "Gophers", "Manteca"), "L1");
-            ejbRequest.createTeamInLeague(new TeamDetails("T5", "Crows", "Orland"), "L1");
+            ejbRequest.createTeamInLeague(new TeamDetails("T1", "Honey Bees", "Visalia", 0), "L1");
+            ejbRequest.createTeamInLeague(new TeamDetails("T2", "Gophers", "Manteca", 0), "L1");
+            ejbRequest.createTeamInLeague(new TeamDetails("T5", "Crows", "Orland", 0), "L1");
 
-            ejbRequest.createTeamInLeague(new TeamDetails("T3", "Deer", "Bodie"), "L2");
-            ejbRequest.createTeamInLeague(new TeamDetails("T4", "Trout", "Truckee"), "L2");
+            ejbRequest.createTeamInLeague(new TeamDetails("T3", "Deer", "Bodie", 0), "L2");
+            ejbRequest.createTeamInLeague(new TeamDetails("T4", "Trout", "Truckee", 0), "L2");
 
-            ejbRequest.createTeamInLeague(new TeamDetails("T6", "Marmots", "Auburn"), "L3");
-            ejbRequest.createTeamInLeague(new TeamDetails("T7", "Bobcats", "Grass Valley"), "L3");
-            ejbRequest.createTeamInLeague(new TeamDetails("T8", "Beavers", "Placerville"), "L3");
+            ejbRequest.createTeamInLeague(new TeamDetails("T6", "Marmots", "Auburn", 0), "L3");
+            ejbRequest.createTeamInLeague(new TeamDetails("T7", "Bobcats", "Grass Valley", 0), "L3");
+            ejbRequest.createTeamInLeague(new TeamDetails("T8", "Beavers", "Placerville", 0), "L3");
 
-            ejbRequest.createTeamInLeague(new TeamDetails("T9", "Penguins", "Incline Village"), "L4");
-            ejbRequest.createTeamInLeague(new TeamDetails("T10", "Land Otters", "Tahoe City"), "L4");
+            ejbRequest.createTeamInLeague(new TeamDetails("T9", "Penguins", "Incline Village", 0), "L4");
+            ejbRequest.createTeamInLeague(new TeamDetails("T10", "Land Otters", "Tahoe City", 0), "L4");
 
             // Players, Team T1
             ejbRequest.createPlayer("P1", "Phil Jones", "goalkeeper", 100.00);
@@ -164,6 +167,33 @@ public class MainServlet extends HttpServlet {
             ejbRequest.addPlayer("P21", "T6");
             ejbRequest.addPlayer("P9", "T6");
             ejbRequest.addPlayer("P7", "T5");
+
+            // Tournament leagues (7.9.3)
+            ejbRequest.createLeague(new LeagueDetails("CL", "Champions League", "Soccer"));
+            ejbRequest.createLeague(new LeagueDetails("USC", "UEFA Super Cup", "Soccer"));
+            ejbRequest.createLeague(new LeagueDetails("FIC", "FIFA International Cup", "Soccer"));
+
+            // Tournament teams
+            ejbRequest.createTeamInLeague(new TeamDetails("RM", "Real Madrid", "Madrid", 0), "CL");
+            ejbRequest.createTeamInLeague(new TeamDetails("BAR", "Barcelona", "Barcelona", 0), "CL");
+            ejbRequest.createTeamInLeague(new TeamDetails("MUN", "Manchester United", "Manchester", 0), "CL");
+            ejbRequest.createTeamInLeague(new TeamDetails("BM", "Bayern Munchen", "Munich", 0), "CL");
+            ejbRequest.createTeamInLeague(new TeamDetails("JUV", "Juventus", "Turin", 0), "CL");
+
+            // Tournament players (PL1..PL25 with names P1..P25 and random salary in [1000, 10000])
+            String[] tournamentTeams = {"RM", "BAR", "MUN", "BM", "JUV"};
+            Random random = new Random();
+            int playerIndex = 1;
+            for (String teamId : tournamentTeams) {
+                for (int i = 0; i < 5; i++) {
+                    String playerId = "PL" + playerIndex;
+                    String playerName = "P" + playerIndex;
+                    double salary = 1000 + random.nextInt(9001);
+                    ejbRequest.createPlayer(playerId, playerName, "player", salary);
+                    ejbRequest.addPlayer(playerId, teamId);
+                    playerIndex++;
+                }
+            }
 
         } catch (Exception ex) {
             printer.println("Caught an exception: " + ex.getClass() + " : " + ex.getMessage());
@@ -292,6 +322,79 @@ public class MainServlet extends HttpServlet {
             printer.println("Caught an exception: " + ex.getClass() + " : " + ex.getMessage());
             ex.printStackTrace(printer);
         }
+    }
+
+    private void runTournament() {
+        try {
+            Random random = new Random();
+
+            // 1. Champions League (5 teams -> 10 matches)
+            playAllMatchesInLeague("CL", random);
+            ejbRequest.rewardTopTeamsInLeague("CL");
+            String eliminatedFromCL = printLeagueResults("CL", "Champions League", true);
+            ejbRequest.advanceTeamsToLeague("CL", "USC", 4);
+
+            // 2. UEFA Super Cup (4 teams -> 6 matches)
+            playAllMatchesInLeague("USC", random);
+            ejbRequest.rewardTopTeamsInLeague("USC");
+            String eliminatedFromUSC = printLeagueResults("USC", "UEFA Super Cup", true);
+            ejbRequest.advanceTeamsToLeague("USC", "FIC", 3);
+
+            // 3. FIFA International Cup (3 teams -> 3 matches)
+            playAllMatchesInLeague("FIC", random);
+            ejbRequest.rewardTopTeamsInLeague("FIC");
+            printLeagueResults("FIC", "FIFA International Cup", false);
+
+            List<TeamDetails> finalStandings = ejbRequest.getStandingsOfLeague("FIC");
+            String winner = finalStandings.isEmpty() ? "N/A" : finalStandings.get(0).getName();
+
+            printer.println("=== Tournament Summary ===");
+            printer.println("Eliminated after Champions League: " + eliminatedFromCL);
+            printer.println("Eliminated after UEFA Super Cup: " + eliminatedFromUSC);
+            printer.println("FIFA International Cup Winner: " + winner + " (no team eliminated in final)");
+            printer.println();
+        } catch (Exception ex) {
+            printer.println("Caught an exception: " + ex.getClass() + " : " + ex.getMessage());
+            ex.printStackTrace(printer);
+        }
+    }
+
+    private void playAllMatchesInLeague(String leagueId, Random random) {
+        List<TeamDetails> teams = ejbRequest.getTeamsOfLeague(leagueId);
+        for (int i = 0; i < teams.size(); i++) {
+            for (int j = i + 1; j < teams.size(); j++) {
+                int score1 = random.nextInt(5);
+                int score2 = random.nextInt(5);
+                ejbRequest.playMatch(leagueId, teams.get(i).getId(), teams.get(j).getId(), score1, score2);
+            }
+        }
+    }
+
+    private String printLeagueResults(String leagueId, String leagueName, boolean hasElimination) {
+        printer.println("=== " + leagueName + " ===");
+        List<MatchDetails> matches = ejbRequest.getMatchesOfLeague(leagueId);
+        for (MatchDetails match : matches) {
+            printer.println(match.toString());
+        }
+        printer.println();
+
+        List<TeamDetails> standings = ejbRequest.getStandingsOfLeague(leagueId);
+        for (int i = 0; i < standings.size(); i++) {
+            TeamDetails team = standings.get(i);
+            List<PlayerDetails> players = ejbRequest.getPlayersOfTeam(team.getId());
+            for (PlayerDetails player : players) {
+                printer.println(leagueName + ", place " + (i + 1) + ", " + team.getName()
+                        + ", player " + player.getName() + " - " + player.getSalary());
+            }
+        }
+        String eliminatedTeam = null;
+        if (hasElimination && !standings.isEmpty()) {
+            TeamDetails lastTeam = standings.get(standings.size() - 1);
+            eliminatedTeam = lastTeam.getName();
+            printer.println("Eliminated from " + leagueName + ": " + eliminatedTeam + " (place " + standings.size() + ")");
+        }
+        printer.println();
+        return eliminatedTeam;
     }
 
     private void removeInfo() {

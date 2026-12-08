@@ -64,4 +64,14 @@ public interface Request {
     void removeTeam(String teamId);
 
     void clearAllEntities();
+
+    void playMatch(String leagueId, String team1Id, String team2Id, int score1, int score2);
+
+    List<MatchDetails> getMatchesOfLeague(String leagueId);
+
+    List<TeamDetails> getStandingsOfLeague(String leagueId);
+
+    void rewardTopTeamsInLeague(String leagueId);
+
+    void advanceTeamsToLeague(String fromLeagueId, String toLeagueId, int countToAdvance);
 }

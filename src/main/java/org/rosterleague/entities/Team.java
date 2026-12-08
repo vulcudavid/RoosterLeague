@@ -34,6 +34,8 @@ public class Team implements Serializable {
     private String city;
     private Collection<Player> players;
     private League league;
+    private int score;
+
     
     /** Creates a new instance of Team */
     public Team() {
@@ -70,6 +72,10 @@ public class Team implements Serializable {
         this.city = city;
     }
 
+    public int getScore(){return score;}
+
+    public void setScore(int score){this.score=score;}
+
     @ManyToMany
     @JoinTable(
         name="PERSISTENCE_ROSTER_TEAM_PLAYER",
@@ -101,4 +107,6 @@ public class Team implements Serializable {
     public void dropPlayer(Player player) {
         this.getPlayers().remove(player);
     }
+
+    public void addScore(int points){this.score+=points;}
 }
